@@ -1,0 +1,168 @@
+name: Build and Release NCPS (x64 + arm64)
+
+on:
+  push:
+    branches: [ main ]
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # ========================
+  # Linux: x64 + arm64
+  # ========================
+  linux:
+    name: Linux (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+          fi
+
+      - name: Configure (${{ matrix.arch }})
+        run: |
+          if [ "${{ matrix.arch }}" = "x64" ]; then
+            cmake -S src -B build-linux-x64 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/staging/linux-x64"
+          else
+            cmake -S src -B build-linux-arm64 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/staging/linux-arm64" \
+              -DCMAKE_SYSTEM_NAME=Linux \
+              -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+              -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc
+          fi
+
+      - name: Build (${{ matrix.arch }})
+        run: |
+          if [ "${{ matrix.arch }}" = "x64" ]; then
+            cmake --build build-linux-x64 -j 4
+          else
+            cmake --build build-linux-arm64 -j 4
+          fi
+
+      - name: Install (${{ matrix.arch }})
+        run: |
+          if [ "${{ matrix.arch }}" = "x64" ]; then
+            cmake --install build-linux-x64
+          else
+            cmake --install build-linux-arm64
+          fi
+
+      - name: Package (${{ matrix.arch }})
+        run: |
+          set -e
+          cd "${{ github.workspace }}"
+          VNAME="${{ github.ref_name }}"
+          if [ "${VNAME#v}" = "${VNAME}" ]; then VNAME="snapshot-${GITHUB_SHA::7}"; fi
+
+          if [ "${{ matrix.arch }}" = "x64" ]; then
+            test -f "staging/linux-x64/bin/ncps"
+            tar -C staging/linux-x64 -czf "ncps-${VNAME}-linux-x64.tar.gz" bin/ncps
+          else
+            test -f "staging/linux-arm64/bin/ncps"
+            tar -C staging/linux-arm64 -czf "ncps-${VNAME}-linux-arm64.tar.gz" bin/ncps
+          fi
+
+      - name: Upload artifact (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: ncps-linux-${{ matrix.arch }}
+          path: |
+            ncps-*-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  # ========================
+  # Windows: x64 + ARM64
+  # ========================
+  windows:
+    name: Windows (${{ matrix.arch }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, ARM64]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure (${{ matrix.arch }})
+        run: >
+          cmake -S src -B build-${{ matrix.arch }}
+          -G "Visual Studio 17 2022"
+          -A ${{ matrix.arch }}
+          -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}\staging\win-${{ matrix.arch }}"
+
+      - name: Build (${{ matrix.arch }})
+        run: cmake --build build-${{ matrix.arch }} --config Release -j 4
+
+      - name: Install (${{ matrix.arch }})
+        run: cmake --install build-${{ matrix.arch }} --config Release
+
+      - name: Package (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          $vname = "${{ github.ref_name }}"
+          if (-not $vname.StartsWith("v")) { $vname = "snapshot-$($env:GITHUB_SHA.Substring(0,7))" }
+
+          $exe = "${{ github.workspace }}\staging\win-${{ matrix.arch }}\bin\ncps.exe"
+          if (!(Test-Path $exe)) { throw "Expected $exe not found." }
+
+          $archTag = ("${{ matrix.arch }}".ToLower() -eq "arm64") ? "arm64" : "x64"
+          $zip = "ncps-$vname-windows-$archTag.zip"
+          Compress-Archive -Path $exe -DestinationPath $zip -Force
+
+      - name: Upload artifact (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: ncps-windows-${{ matrix.arch }}
+          path: |
+            ncps-*-windows-*.zip
+          if-no-files-found: error
+
+  # ========================
+  # Release job (only on tags v*)
+  # ========================
+  release:
+    name: Publish GitHub Release
+    needs: [linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ncps-*
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -l
+
+      - name: Create GitHub Release and upload assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ncps-*-linux-x64.tar.gz
+            ncps-*-linux-arm64.tar.gz
+            ncps-*-windows-x64.zip
+            ncps-*-windows-arm64.zip
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
