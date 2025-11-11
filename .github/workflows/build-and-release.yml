@@ -1,5 +1,8 @@
 name: Build and Release NCPS (x64 + arm64)
 
+permissions:
+  contents: write
+
 on:
   # Allow manual runs from the GitHub Actions UI
   workflow_dispatch:
