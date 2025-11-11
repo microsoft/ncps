@@ -1,7 +1,13 @@
 name: Build and Release NCPS (x64 + arm64)
 
 on:
+  # Allow manual runs from the GitHub Actions UI
   workflow_dispatch:
+
+  # Automatically trigger build + release when a tag like v1.0.0 is pushed
+  push:
+    tags:
+      - 'v*'
 
 jobs:
   # ========================
