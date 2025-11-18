@@ -14,7 +14,7 @@ It is primarily used for validating TCP connection performance at scale and diag
 - Works on Linux and Windows
 - Command-line interface with flexible configuration
 
-### Building NCPS UPDATE??? ###
+### Building NCPS UPDATE ###
 
 - Using `make`:
 ```
