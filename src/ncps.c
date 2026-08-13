@@ -482,6 +482,10 @@ console_input_thread_fn(void * context)
         # else 
         int c = getchar();
         #endif
+        if (c == EOF)
+        {
+            return;
+        }
         
         switch (c)
         {
