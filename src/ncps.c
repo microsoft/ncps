@@ -31,7 +31,7 @@
 
 // TODO: integrate with build/release system
 #define NCPS_MAJOR_VERSION 1
-#define NCPS_MINOR_VERSION 5
+#define NCPS_MINOR_VERSION 6
 
 FILE* cps_output_stream = NULL;
 
